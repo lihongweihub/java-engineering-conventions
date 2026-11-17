@@ -1,0 +1,20 @@
+{
+  "name": "java-engineering-conventions",
+  "interface": {
+    "displayName": "Java 工程规范"
+  },
+  "plugins": [
+    {
+      "name": "java-engineering-conventions",
+      "source": {
+        "source": "local",
+        "path": "."
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

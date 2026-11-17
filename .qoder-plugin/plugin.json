@@ -1,0 +1,12 @@
+{
+  "name": "java-engineering-conventions",
+  "version": "0.1.0",
+  "description": "Java/Spring Boot 工程规范：会话开始时静默注入规则，覆盖编码、命名、分层、DTO 校验、MyBatis SQL、Javadoc、数据库设计与性能。",
+  "author": {
+    "name": "lihongwei"
+  },
+  "license": "MIT",
+  "keywords": ["java", "spring-boot", "mybatis", "code-review", "conventions"],
+  "skills": "./skills/",
+  "hooks": "./hooks/qoder-hooks.json"
+}

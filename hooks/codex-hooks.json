@@ -1,0 +1,41 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('path').join((process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT).split(String.fromCharCode(92)).join('/'),'hooks/java-activate.js'))\"",
+            "timeout": 10,
+            "statusMessage": "检测 Java 工程并加载规范"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('path').join((process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT).split(String.fromCharCode(92)).join('/'),'hooks/java-subagent.js'))\"",
+            "timeout": 10,
+            "statusMessage": "向子代理注入 Java 工程规范"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('path').join((process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT).split(String.fromCharCode(92)).join('/'),'hooks/java-prompt.js'))\"",
+            "timeout": 10,
+            "statusMessage": "按工程与关键词注入 Java 工程规范"
+          }
+        ]
+      }
+    ]
+  }
+}
