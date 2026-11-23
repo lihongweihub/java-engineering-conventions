@@ -55,11 +55,12 @@ description: Javadoc 与 Swagger/OpenAPI 注释规范：类/方法/字段首句�
 ## 标签与格式
 
 - 块标签使用标准小写：`@author`、`@since`、`@version`、`@param`、`@return`、`@throws`；日期值统一 `yyyy/MM/DD`。
-- 类注释包含 `@author` 与 `@version`；方法注释按实际签名补 `@param`、`@return`、`@throws`。
+- 类注释必须包含 `@author`、`@since` 与 `@version`；新增或修改的业务方法（含接口方法、重写方法、私有辅助方法，不含普通 getter/setter）必须包含 `@author`、`@since`，并按实际签名补全 `@param`、`@return`、`@throws`。
 - `@return` 写实际完整类型，泛型用 `{@code ...}` 包裹。
 - `@Override` 且返回 `void` 的方法不写 `@return`。
 - 说明文本末尾不加句号；方法说明不使用「@description」等描述标签，首行直接写业务前缀与功能。
 - 方法概要禁用绑定实现的动词（「写入」「入库」「保存到」），改用「记录」「留痕」「处理」等抽象动词。
+- 修改既有文件时，同步将本次触及的类与方法上的旧大写或非标准标签（如 `@Author`、`@Date`、`@Return`、`@Description`）规范为标准小写 Javadoc，不扩散改动无关文件。
 
 ## Swagger/OpenAPI 一致性
 

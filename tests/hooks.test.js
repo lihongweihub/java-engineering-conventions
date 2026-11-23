@@ -25,15 +25,16 @@ function tempDir() {
 }
 
 /**
- * 以 Codex 环境执行一次 UserPromptSubmit 钩子并解析输出。
+ * 以 Codex 环境执行一次指定钩子并解析输出。
+ * @param {string} script 钩子脚本文件名
  * @param {Object} options 执行参数
  * @param {string} options.project 子进程工作目录，用于工程识别
  * @param {string} options.stateDir 插件状态目录，模拟 PLUGIN_DATA
  * @param {Object} options.payload 传给钩子的 stdin JSON
  * @returns {Object} 钩子输出的 JSON 对象
  */
-function runPrompt({ project, stateDir, payload }) {
-  const result = spawnSync(process.execPath, [path.join(HOOKS, 'java-prompt.js')], {
+function runHook(script, { project, stateDir, payload }) {
+  const result = spawnSync(process.execPath, [path.join(HOOKS, script)], {
     cwd: project,
     input: JSON.stringify(payload),
     encoding: 'utf8',
@@ -44,6 +45,18 @@ function runPrompt({ project, stateDir, payload }) {
   return JSON.parse(result.stdout.trim() || '{}');
 }
 
+/**
+ * 以 Codex 环境执行一次 UserPromptSubmit 钩子并解析输出。
+ * @param {Object} options 执行参数
+ * @param {string} options.project 子进程工作目录，用于工程识别
+ * @param {string} options.stateDir 插件状态目录，模拟 PLUGIN_DATA
+ * @param {Object} options.payload 传给钩子的 stdin JSON
+ * @returns {Object} 钩子输出的 JSON 对象
+ */
+function runPrompt(options) {
+  return runHook('java-prompt.js', options);
+}
+
 test('parseCommand 识别开关与别名', () => {
   assert.equal(cfg.parseCommand('/java off'), 'off');
   assert.equal(cfg.parseCommand('/java on'), 'on');
@@ -52,18 +65,39 @@ test('parseCommand 识别开关与别名', () => {
   assert.equal(cfg.parseCommand('优化这段代码'), null);
 });
 
-test('hasJavaKeyword 只命中 Java 相关输入', () => {
+test('hasJavaKeyword 准确命中 Java/后端词且不误伤无关英文词', () => {
   assert.equal(cfg.hasJavaKeyword('优化这段 Java 代码'), true);
+  assert.equal(cfg.hasJavaKeyword('升级到 Java8 兼容写法'), true);
   assert.equal(cfg.hasJavaKeyword('改一下 mapper'), true);
+  assert.equal(cfg.hasJavaKeyword('排查这段 SQL 性能'), true);
+  assert.equal(cfg.hasJavaKeyword('核对 VO 字段和 @author 注释'), true);
+  assert.equal(cfg.hasJavaKeyword('检查 UserMapper.xml'), true);
+  assert.equal(cfg.hasJavaKeyword('优化 javascript 脚本'), false);
+  assert.equal(cfg.hasJavaKeyword('please avoid invoice issues'), false);
   assert.equal(cfg.hasJavaKeyword('帮我写个周报'), false);
 });
 
-test('findJavaProject 向上识别 Maven 工程', () => {
+test('findJavaProject 支持向上与嵌套子目录探测并跳过噪声目录', () => {
   const root = tempDir();
   fs.writeFileSync(path.join(root, 'pom.xml'), '<project/>');
   const nested = path.join(root, 'src', 'main', 'java', 'demo');
   fs.mkdirSync(nested, { recursive: true });
   assert.equal(cfg.findJavaProject(nested), root);
+
+  // 聚合工作区外壳：cwd -> code -> repo -> pom.xml（下层 2 级）
+  const workspace = tempDir();
+  const repoDir = path.join(workspace, 'code', 'demo-service');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'pom.xml'), '<project/>');
+  assert.equal(cfg.findJavaProject(workspace), repoDir);
+
+  // 噪声目录中的 pom.xml 不应触发误识别
+  const noiseWorkspace = tempDir();
+  const ignoredDir = path.join(noiseWorkspace, 'node_modules', 'fake-pkg');
+  fs.mkdirSync(ignoredDir, { recursive: true });
+  fs.writeFileSync(path.join(ignoredDir, 'pom.xml'), '<project/>');
+  assert.equal(cfg.findJavaProject(noiseWorkspace), null);
+
   assert.equal(cfg.findJavaProject(tempDir()), null);
 });
 
@@ -75,6 +109,88 @@ test('非 Java 工程且无关键词时不注入', () => {
     payload: { session_id: 's1', prompt: '帮我写个周报' },
   });
   assert.deepEqual(output, {});
+});
+
+test('非 Java 工程经关键词激活后，同一会话短确认轮延续提醒且跨会话隔离', () => {
+  const project = tempDir();
+  const stateDir = tempDir();
+
+  const first = runPrompt({
+    project,
+    stateDir,
+    payload: { session_id: 's-active', prompt: '优化一下这段 Mapper SQL' },
+  });
+  assert.match(first.hookSpecificOutput.additionalContext, /# Java 工程规范/);
+
+  const followUp = runPrompt({
+    project,
+    stateDir,
+    payload: { session_id: 's-active', prompt: '确认修改' },
+  });
+  assert.match(followUp.hookSpecificOutput.additionalContext, /本轮按规范执行/);
+
+  // 其他会话不受影响
+  const otherSession = runPrompt({
+    project,
+    stateDir,
+    payload: { session_id: 's-other', prompt: '确认修改' },
+  });
+  assert.deepEqual(otherSession, {});
+
+  // /java off 立即生效，已激活会话也不再注入
+  runPrompt({ project, stateDir, payload: { session_id: 's-active', prompt: '/java off' } });
+  const afterOff = runPrompt({
+    project,
+    stateDir,
+    payload: { session_id: 's-active', prompt: '继续调整' },
+  });
+  assert.deepEqual(afterOff, {});
+});
+
+test('SessionStart 与 SubagentStart 覆盖嵌套工程及已激活会话重注与继承', () => {
+  // 1. 嵌套 Java 工程：SessionStart 与 SubagentStart 直接注入完整规则
+  const workspace = tempDir();
+  const repoDir = path.join(workspace, 'code', 'app');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'pom.xml'), '<project/>');
+  const stateDir1 = tempDir();
+
+  const startOut = runHook('java-activate.js', {
+    project: workspace,
+    stateDir: stateDir1,
+    payload: { session_id: 'nested-1', source: 'startup' },
+  });
+  assert.match(startOut.hookSpecificOutput.additionalContext, /# Java 工程规范/);
+
+  const subOut1 = runHook('java-subagent.js', {
+    project: workspace,
+    stateDir: stateDir1,
+    payload: { session_id: 'nested-1' },
+  });
+  assert.match(subOut1.hookSpecificOutput.additionalContext, /# Java 工程规范/);
+
+  // 2. 非 Java 工程通过关键词激活后，compact 重注完整规则且子代理继承
+  const plainDir = tempDir();
+  const stateDir2 = tempDir();
+  runPrompt({
+    project: plainDir,
+    stateDir: stateDir2,
+    payload: { session_id: 'kw-1', prompt: '帮我看下这段 Java 代码' },
+  });
+
+  const compactOut = runHook('java-activate.js', {
+    project: plainDir,
+    stateDir: stateDir2,
+    payload: { session_id: 'kw-1', source: 'compact' },
+  });
+  assert.match(compactOut.hookSpecificOutput.additionalContext, /# Java 工程规范/);
+
+  const subOut2 = runHook('java-subagent.js', {
+    project: plainDir,
+    stateDir: stateDir2,
+    payload: { session_id: 'kw-1' },
+  });
+  assert.match(subOut2.hookSpecificOutput.additionalContext, /# Java 工程规范/);
 });
 
 test('Java 工程首次注入完整规则，后续注入提醒', () => {

@@ -4,7 +4,7 @@
 
 ## 特性
 
-- **自动识别**：当前目录向上最多 4 层存在 Maven/Gradle/`src/main/java` 标记，或用户输入命中 Java 关键词时启用
+- **自动识别**：当前目录向上最多 4 层或向下最多 2 层存在 Maven/Gradle/`src/main/java` 标记、当前会话已激活规范，或用户输入命中 Java 关键词时启用
 - **静默注入**：首次注入主技能完整规则，之后每轮只注入简短提醒，避免上下文膨胀
 - **主题路由**：按任务方向加载命名、分层、DTO 校验、MyBatis SQL、Javadoc、库表设计、性能等主题技能
 - **子代理覆盖**：子代理启动时注入同一套规则
@@ -42,16 +42,17 @@ tests/                            钩子与配置单测
 
 ### Codex
 
-本目录即本地市场根，安装后 Codex 使用插件副本，源改动需重新安装刷新。
+通过 GitHub 仓库安装，Codex 会克隆市场快照与插件副本，不依赖本地源码目录。
 
 ```powershell
-codex plugin marketplace add <本目录绝对路径>
+codex plugin marketplace add lihongweihub/java-engineering-conventions --ref main
 codex plugin add java-engineering-conventions@java-engineering-conventions
 ```
 
-刷新缓存：
+仓库推送新版本后刷新快照与插件缓存：
 
 ```powershell
+codex plugin marketplace upgrade java-engineering-conventions
 codex plugin remove java-engineering-conventions@java-engineering-conventions
 codex plugin add java-engineering-conventions@java-engineering-conventions
 ```

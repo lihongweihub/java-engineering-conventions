@@ -35,25 +35,63 @@ const JAVA_PROJECT_MARKERS = [
   'gradlew.bat',
 ];
 
-// 只在明确涉及 Java/后端契约时触发，避免把普通对话卷进规则注入
-const KEYWORDS = [
+/** 向下探测时跳过的非工程目录，避免遍历大目录拖慢钩子 */
+const SKIP_SCAN_DIRS = new Set([
+  'node_modules',
+  'target',
+  'build',
+  'dist',
+  'out',
+  'logs',
+  'vendor',
+  'coverage',
+  'ai-workspace',
+  '__pycache__',
+  'venv',
+]);
+
+// 需词边界保护的英文/缩写关键词：既支持中英混排（如「查VO字段」），又避免误命中 avoid/invoice 等普通英文词
+const WORD_KEYWORDS = [
   'javac',
   'jvm',
   'jdk',
   'spring',
+  'springboot',
   'mybatis',
-  'mybatis-plus',
   'maven',
   'gradle',
   'javadoc',
-  'springboot',
-  'spring boot',
   'controller',
   'serviceimpl',
   'mapper',
+  'entity',
+  'dto',
+  'vo',
+  'pojo',
+  'sql',
+  'ddl',
+  'swagger',
+  'openapi',
+  'lombok',
+  'npe',
+];
+
+const WORD_KEYWORD_RE = new RegExp(`(?<![a-z0-9_])(?:${WORD_KEYWORDS.join('|')})(?![a-z0-9_])`);
+
+// 含符号或中文短语的关键词，直接做子串匹配
+const PHRASE_KEYWORDS = [
+  '.java',
+  'mapper.xml',
+  'mybatis-plus',
+  'spring boot',
   '@restcontroller',
   '@requestmapping',
-  'ddl',
+  '@service',
+  '@mapper',
+  '@transactional',
+  '@override',
+  '@author',
+  '@param',
   '建表',
   '表结构',
   '库表',
@@ -62,6 +100,9 @@ const KEYWORDS = [
   '代码规范',
   '命名规范',
   '分层',
+  '空指针',
+  '实体类',
+  '映射文件',
 ];
 
 /**
@@ -131,40 +172,80 @@ function writeMode(stateDir, mode) {
 }
 
 /**
- * 从起始目录向上查找 Java 工程标记。
+ * 判断单个目录本身是否包含 Java 工程标记。
+ * @param {string} dir 待检测目录
+ * @returns {boolean} 命中返回 true
+ */
+function hasJavaProjectMarker(dir) {
+  for (const marker of JAVA_PROJECT_MARKERS) {
+    if (fs.existsSync(path.join(dir, marker))) return true;
+  }
+  return fs.existsSync(path.join(dir, 'src', 'main', 'java'));
+}
+
+/**
+ * 从起始目录先向上、再有限向下查找 Java 工程标记。
+ * 向上覆盖子模块内启动的场景；向下最多 2 层覆盖工作区聚合外壳目录（如 code/<repo>/pom.xml）。
  * @param {string} [startDir] 起始目录，默认当前工作目录
  * @param {number} [maxDepth=4] 最大向上查找层数
+ * @param {number} [downDepth=2] 最大向下查找层数
  * @returns {string|null} 命中的工程根目录，未命中返回 null
  */
-function findJavaProject(startDir, maxDepth = 4) {
-  let dir = path.resolve(startDir || process.cwd());
+function findJavaProject(startDir, maxDepth = 4, downDepth = 2) {
+  const origin = path.resolve(startDir || process.cwd());
+  let dir = origin;
   const visited = new Set();
   for (let i = 0; i <= maxDepth; i += 1) {
     if (visited.has(dir)) break;
     visited.add(dir);
-    for (const marker of JAVA_PROJECT_MARKERS) {
-      if (fs.existsSync(path.join(dir, marker))) return dir;
-    }
-    if (fs.existsSync(path.join(dir, 'src', 'main', 'java'))) return dir;
+    if (hasJavaProjectMarker(dir)) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
+  }
+
+  if (downDepth <= 0) return null;
+
+  // 向下广度优先探测，跳过隐藏目录与已知构建/依赖目录，限制目录数避免拖慢钩子
+  const MAX_SCAN_DIRS = 60;
+  let scanned = 0;
+  const queue = [{ dir: origin, depth: 0 }];
+  while (queue.length > 0 && scanned < MAX_SCAN_DIRS) {
+    const current = queue.shift();
+    if (current.depth >= downDepth) continue;
+    let entries;
+    try {
+      entries = fs.readdirSync(current.dir, { withFileTypes: true });
+    } catch (e) {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith('.') || SKIP_SCAN_DIRS.has(entry.name.toLowerCase())) continue;
+      scanned += 1;
+      if (scanned > MAX_SCAN_DIRS) break;
+      const child = path.join(current.dir, entry.name);
+      if (hasJavaProjectMarker(child)) return child;
+      if (current.depth + 1 < downDepth) {
+        queue.push({ dir: child, depth: current.depth + 1 });
+      }
+    }
   }
   return null;
 }
 
 /**
  * 判断用户输入是否命中 Java 关键词。
- * 使用词边界匹配 java，避免误命中 javascript；同时允许「Java代码」这类中英混排。
+ * 排除 javascript，支持中英混排（如「Java代码」「查VO字段」），同时对短英文词加词边界避免误命中。
  * @param {string} prompt 用户输入
  * @returns {boolean} 是否命中
  */
 function hasJavaKeyword(prompt) {
   const text = String(prompt || '').toLowerCase();
   if (!text) return false;
-  // 词边界排除 javascript，同时允许「Java代码」这类中英混排
-  if (/\bjava\b/.test(text)) return true;
-  return KEYWORDS.some((kw) => text.includes(kw));
+  if (/(?<![a-z])java(?!script\b)/.test(text)) return true;
+  if (WORD_KEYWORD_RE.test(text)) return true;
+  return PHRASE_KEYWORDS.some((kw) => text.includes(kw));
 }
 
 /**

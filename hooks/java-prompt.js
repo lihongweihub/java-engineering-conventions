@@ -15,7 +15,8 @@ readStdin((data) => {
   const command = cfg.parseCommand(prompt);
   const projectDir = process.env.CLAUDE_PROJECT_DIR || data.cwd || process.cwd();
   const javaProject = cfg.findJavaProject(projectDir);
-  const sessionId = cfg.sessionKey(data.session_id || process.env.QODER_SESSION_ID, projectDir);
+  const rawSessionId = data.session_id || process.env.QODER_SESSION_ID;
+  const sessionId = cfg.sessionKey(rawSessionId, projectDir);
 
   // /java off：关闭注入，后续轮次直接静默返回
   if (command === 'off') {
@@ -47,11 +48,15 @@ readStdin((data) => {
 
   if ((cfg.readMode(stateDir) || 'on') === 'off') return;
 
-  // 目录命中 Java 工程或输入命中 Java 关键词时才注入，避免无关会话被规则污染
-  const relevant = Boolean(javaProject) || cfg.hasJavaKeyword(prompt);
+  const alreadyInjected = cfg.wasInjected(stateDir, sessionId);
+  // 同一会话一旦激活即延续提醒，避免“确认修改”等短指令断档；无 session_id 时不跨对话延续
+  const continueSession = Boolean(rawSessionId && alreadyInjected);
+
+  // 已激活会话、目录命中 Java 工程或输入命中 Java 关键词时注入，避免无关会话被规则污染
+  const relevant = continueSession || Boolean(javaProject) || cfg.hasJavaKeyword(prompt);
   if (!relevant) return;
 
-  if (!cfg.wasInjected(stateDir, sessionId)) {
+  if (!alreadyInjected) {
     cfg.markInjected(stateDir, sessionId);
     writeHookOutput('UserPromptSubmit', cfg.readCore());
     return;

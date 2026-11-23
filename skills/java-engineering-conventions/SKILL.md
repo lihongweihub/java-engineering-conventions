@@ -18,16 +18,16 @@ description: Java/Spring Boot 工程规范总入口：执行流程、强制规�
 ## 强制规则
 
 - **命名**：类 PascalCase，方法/字段/参数 camelCase，常量 UPPER_SNAKE_CASE；只用公认缩写；标识符默认不超过 18 个字符，超限先压缩；禁止 `list`、`data`、`obj`、`detail` 等孤立名；重命名检查文件名、导入、调用方、XML、测试与文档。
-- **分层**：Controller → Service → ServiceImpl → Mapper → Mapper XML；DTO 接参，VO 作返回契约，Entity 一对一映射表且不混入多表展示字段；多表查询必须返回 VO；不新增与 Mapper 重复的 DAO 层；小业务共用一个 Mapper。
+- **分层**：Controller → Service → ServiceImpl → Mapper → Mapper XML；DTO 接参，VO 作返回契约，Entity 一对一映射表且不混入多表展示字段；多表查询必须返回 VO；不新增与 Mapper 重复的 DAO 层；小业务共用一个 Mapper；新增类优先复用模块现有职责匹配包，新建包先说明原因并确认。
 - **校验**：Controller 校验格式、必填项与分页边界；Service 校验业务规则、状态流转与操作场景字段；可空值用包装类型。
 - **更新**：局部更新显式构造 Entity，只设置主键和白名单字段；禁止整个 DTO 拷入 Entity；启停传目标状态保证幂等，不依赖旧状态取反。
-- **SQL**：禁止 `SELECT *` 和过宽公共片段；只查接口实际返回字段；别名与 Java 驼峰属性一致；动态条件集中放 XML；Mapper 方法名、参数名、XML `id`、占位符、返回类型严格一致；分页沿用项目既有方案。
+- **SQL**：禁止 `SELECT *` 和过宽公共片段；只查接口实际返回字段；别名与 Java 驼峰属性一致；动态条件集中放 XML；Mapper 方法名、参数名、XML `id`、占位符、返回类型严格一致；顶层 SQL 语句与 `<sql>` 片段必须写中文业务用途注释（不加句号）；分页沿用项目既有方案。
 - **数值与状态**：金额、积分、系数、比例用 `BigDecimal` 与定点 `numeric`，禁止浮点存精确业务数值；业务状态用数据字典短码，不用 `boolean`，不用魔法数字。
 - **库表**：同一业务事实只存一份；历史结果保存当期计算快照，不关联当前配置反推；能通过稳定主从关系获得的字段不重复保存；DDL 为表和所有字段补中文注释；月份按业务语义选型。
 - **代码**：默认 `final` 字段、依赖注入、不使用原始类型；方法短小单一职责；禁止静默捕获异常；包装技术异常时保留原因与业务上下文；日志用参数化占位符且不记录敏感信息。
 - **性能**：循环内禁止逐条查询，先批量取回建 Map 再 O(1) 查找；优先复用项目既有工具、缓存与框架能力；修复缺陷回到共同根因；字典未匹配时保留原始编码。
-- **注释**：类、方法、模型字段必须有中文说明；类与方法首句写「业务前缀-功能说明」，写业务目的而非实现流水账；`@param` 逐个写，异常条件写 `@throws`，泛型用 `{@code}` 包裹；Swagger/OpenAPI 概要与 Javadoc 首句一致，模型注解的 `value`/`name` 与 `description` 保持一致（Apifox 导入依赖该标识）；说明末尾不加句号；改代码时同步清理过时注释。
-- **验证**：目标模块编译或测试、Mapper XML 可解析、Controller/Service/Mapper/XML 方法一致、字段与 SQL 投影一致、无旧名称与冲突标记残留。
+- **注释**：类、方法、模型字段必须有中文说明；类与方法首句写「业务前缀-功能说明」，写业务目的而非实现流水账；类和新增/修改的业务方法（不含普通 getter/setter）均写小写 `@author` 与 `@since`（`yyyy/MM/DD`，类另含 `@version`），`@param` 逐个写，异常条件写 `@throws`，泛型用 `{@code}` 包裹；Swagger/OpenAPI 概要与 Javadoc 首句一致，模型注解的 `value`/`name` 与 `description` 保持一致（Apifox 导入依赖该标识）；说明末尾不加句号；改代码时同步清理过时注释与触及处的旧大写标签（`@Author`/`@Date`/`@Return`）。
+- **验证**：目标模块编译或测试、Mapper XML 可解析、Controller/Service/Mapper/XML 方法一致、字段与 SQL 投影一致、无旧名称与冲突标记残留，并在交付前逐项核对新增/修改的类、业务方法 Javadoc（前缀/`@author`/`@since`/`@param`/`@return`/`@throws`）与 Mapper XML 顶层标签注释合规。
 
 ## 方向路由
 

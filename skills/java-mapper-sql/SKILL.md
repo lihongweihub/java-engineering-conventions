@@ -16,11 +16,13 @@ SQL 只为接口契约服务：只查返回字段、别名对齐驼峰、动态�
 3. **别名对驼峰**：字段别名与 Java 驼峰属性一致；动态条件集中放在 Mapper XML。
 4. **字段按需查**：SQL 只查询接口实际返回的字段；`WHERE` 使用的筛选字段不必出现在 `SELECT` 中。
 5. **参数安全**：一律使用 `#{}` 占位符；`${}` 仅用于无法参数化的标识符，且必须来自白名单。
+6. **标签必注释**：Mapper XML 中每个顶层 SQL 标签（`<select>`、`<insert>`、`<update>`、`<delete>`）和 `<sql>` 复用片段上方都写简明中文业务用途注释。
 
 ## 约束
 
 - 禁止 `SELECT *` 和过宽的公共字段片段。
 - Mapper 方法、参数名、XML `id`、占位符、返回类型必须一致。
+- 新增或修改的 Mapper XML 顶层语句与 `<sql>` 片段必须补充 `<!-- 中文业务用途 -->` 注释，说明查询或变更意图，末尾不加句号。
 - 多表查询要显式写 `JOIN` 条件与筛选条件，不依赖笛卡尔积后再过滤。
 - 排序字段来自前端时必须白名单映射，不能直接拼接。
 - 批量写入使用项目既有批量方案，不在循环内逐条 `insert`。
@@ -30,6 +32,7 @@ SQL 只为接口契约服务：只查返回字段、别名对齐驼峰、动态�
 ### 按需投影
 
 ```xml
+<!-- 设备管理-按组织分页查询设备摘要 -->
 <select id="selectDevicePage" resultType="com.xxx.vo.DeviceVO">
     SELECT d.id AS deviceId, d.name AS deviceName, d.status
     FROM dev_device d
@@ -38,7 +41,7 @@ SQL 只为接口契约服务：只查返回字段、别名对齐驼峰、动态�
 ```
 
 ```xml
-<!-- 不推荐：SELECT * 带回大量接口不需要的字段，表结构变更即影响契约 -->
+<!-- 不推荐：SELECT * 带回大量接口不需要的字段，表结构变更即影响契约，且缺少业务用途注释 -->
 <select id="selectDevicePage" resultType="com.xxx.vo.DeviceVO">
     SELECT * FROM dev_device WHERE org_id = #{orgId}
 </select>
@@ -51,6 +54,7 @@ IPage<DeviceVO> selectDevicePage(@Param("orgId") Long orgId, Page<?> page);
 ```
 
 ```xml
+<!-- 设备管理-按组织分页查询设备 -->
 <select id="selectDevicePage" resultType="com.xxx.vo.DeviceVO">
     SELECT d.id AS deviceId, d.name AS deviceName
     FROM dev_device d
@@ -66,6 +70,7 @@ List<DeviceVO> selectDevicePage(@Param("orgID") Long orgId);
 ### 动态条件
 
 ```xml
+<!-- 设备管理-按组织与状态筛选设备列表 -->
 <select id="selectDevicePage" resultType="com.xxx.vo.DeviceVO">
     SELECT d.id AS deviceId, d.name AS deviceName, d.status
     FROM dev_device d
