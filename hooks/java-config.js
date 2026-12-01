@@ -54,7 +54,6 @@ const SKIP_SCAN_DIRS = new Set([
 const WORD_KEYWORDS = [
   'javac',
   'jvm',
-  'jdk',
   'spring',
   'springboot',
   'mybatis',
@@ -76,11 +75,11 @@ const WORD_KEYWORDS = [
   'npe',
 ];
 
-const WORD_KEYWORD_RE = new RegExp(`(?<![a-z0-9_])(?:${WORD_KEYWORDS.join('|')})(?![a-z0-9_])`);
+// JDK 支持紧跟版本号的写法，例如 JDK17
+const WORD_KEYWORD_RE = new RegExp(`(?<![a-z0-9_])(?:${WORD_KEYWORDS.join('|')}|jdk[0-9]*)(?![a-z0-9_])`);
 
 // 含符号或中文短语的关键词，直接做子串匹配
 const PHRASE_KEYWORDS = [
-  '.java',
   'mapper.xml',
   'mybatis-plus',
   'spring boot',
@@ -129,8 +128,12 @@ function getQoderDir() {
  * @returns {string} 状态目录绝对路径
  */
 function getStateDir({ isCodex, isQoder } = {}) {
-  if (isCodex && process.env.PLUGIN_DATA) return process.env.PLUGIN_DATA;
-  if (isQoder) return getQoderDir();
+  if (isCodex && process.env.PLUGIN_DATA) {
+    return process.env.PLUGIN_DATA;
+  }
+  if (isQoder) {
+    return getQoderDir();
+  }
   return getClaudeDir();
 }
 
@@ -157,18 +160,19 @@ function readMode(stateDir) {
 }
 
 /**
- * 写入当前模式，失败时静默忽略。
+ * 保存当前开关状态，供后续钩子读取。
  * @param {string} stateDir 状态目录
  * @param {string} mode on 或 off
- * @returns {void}
+ * @returns {boolean} 是否写入成功
  */
 function writeMode(stateDir, mode) {
   try {
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(modePath(stateDir), mode);
   } catch (e) {
-    // 状态文件尽力而为，失败不阻塞钩子
+    return false;
   }
+  return true;
 }
 
 /**
@@ -178,7 +182,9 @@ function writeMode(stateDir, mode) {
  */
 function hasJavaProjectMarker(dir) {
   for (const marker of JAVA_PROJECT_MARKERS) {
-    if (fs.existsSync(path.join(dir, marker))) return true;
+    if (fs.existsSync(path.join(dir, marker))) {
+      return true;
+    }
   }
   return fs.existsSync(path.join(dir, 'src', 'main', 'java'));
 }
@@ -196,15 +202,23 @@ function findJavaProject(startDir, maxDepth = 4, downDepth = 2) {
   let dir = origin;
   const visited = new Set();
   for (let i = 0; i <= maxDepth; i += 1) {
-    if (visited.has(dir)) break;
+    if (visited.has(dir)) {
+      break;
+    }
     visited.add(dir);
-    if (hasJavaProjectMarker(dir)) return dir;
+    if (hasJavaProjectMarker(dir)) {
+      return dir;
+    }
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir) {
+      break;
+    }
     dir = parent;
   }
 
-  if (downDepth <= 0) return null;
+  if (downDepth <= 0) {
+    return null;
+  }
 
   // 向下广度优先探测，跳过隐藏目录与已知构建/依赖目录，限制目录数避免拖慢钩子
   const MAX_SCAN_DIRS = 60;
@@ -212,7 +226,9 @@ function findJavaProject(startDir, maxDepth = 4, downDepth = 2) {
   const queue = [{ dir: origin, depth: 0 }];
   while (queue.length > 0 && scanned < MAX_SCAN_DIRS) {
     const current = queue.shift();
-    if (current.depth >= downDepth) continue;
+    if (current.depth >= downDepth) {
+      continue;
+    }
     let entries;
     try {
       entries = fs.readdirSync(current.dir, { withFileTypes: true });
@@ -220,12 +236,20 @@ function findJavaProject(startDir, maxDepth = 4, downDepth = 2) {
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (entry.name.startsWith('.') || SKIP_SCAN_DIRS.has(entry.name.toLowerCase())) continue;
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      if (entry.name.startsWith('.') || SKIP_SCAN_DIRS.has(entry.name.toLowerCase())) {
+        continue;
+      }
       scanned += 1;
-      if (scanned > MAX_SCAN_DIRS) break;
+      if (scanned > MAX_SCAN_DIRS) {
+        break;
+      }
       const child = path.join(current.dir, entry.name);
-      if (hasJavaProjectMarker(child)) return child;
+      if (hasJavaProjectMarker(child)) {
+        return child;
+      }
       if (current.depth + 1 < downDepth) {
         queue.push({ dir: child, depth: current.depth + 1 });
       }
@@ -236,15 +260,21 @@ function findJavaProject(startDir, maxDepth = 4, downDepth = 2) {
 
 /**
  * 判断用户输入是否命中 Java 关键词。
- * 排除 javascript，支持中英混排（如「Java代码」「查VO字段」），同时对短英文词加词边界避免误命中。
+ * 支持 Java17、.java 文件与中英混排，并用词边界区分 JavaScript 等英文词。
  * @param {string} prompt 用户输入
  * @returns {boolean} 是否命中
  */
 function hasJavaKeyword(prompt) {
   const text = String(prompt || '').toLowerCase();
-  if (!text) return false;
-  if (/(?<![a-z])java(?!script\b)/.test(text)) return true;
-  if (WORD_KEYWORD_RE.test(text)) return true;
+  if (!text) {
+    return false;
+  }
+  if (/(?<![a-z])java(?![a-z])/.test(text)) {
+    return true;
+  }
+  if (WORD_KEYWORD_RE.test(text)) {
+    return true;
+  }
   return PHRASE_KEYWORDS.some((kw) => text.includes(kw));
 }
 
@@ -257,9 +287,13 @@ function hasJavaKeyword(prompt) {
 function parseCommand(prompt) {
   const text = String(prompt || '').trim().toLowerCase();
   const match = text.match(/^[/@$](java|ida50)(?:\s+(\S+))?\s*$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   const arg = match[2] || 'status';
-  if (arg === 'on' || arg === 'off' || arg === 'status') return arg;
+  if (arg === 'on' || arg === 'off' || arg === 'status') {
+    return arg;
+  }
   return 'status';
 }
 
@@ -270,7 +304,9 @@ function parseCommand(prompt) {
  * @returns {string|null} 标记文件绝对路径，会话标识为空时返回 null
  */
 function sessionMarker(stateDir, sessionId) {
-  if (!sessionId) return null;
+  if (!sessionId) {
+    return null;
+  }
   const { createHash } = require('crypto');
   const key = createHash('sha1').update(String(sessionId)).digest('hex');
   return path.join(stateDir, SESSION_DIR, key);
@@ -283,7 +319,9 @@ function sessionMarker(stateDir, sessionId) {
  * @returns {string} 会话键
  */
 function sessionKey(sessionId, projectDir) {
-  if (sessionId) return String(sessionId);
+  if (sessionId) {
+    return String(sessionId);
+  }
   return 'cwd:' + path.resolve(projectDir || process.cwd()).toLowerCase();
 }
 
@@ -306,7 +344,9 @@ function wasInjected(stateDir, sessionId) {
  */
 function markInjected(stateDir, sessionId) {
   const file = sessionMarker(stateDir, sessionId);
-  if (!file) return;
+  if (!file) {
+    return;
+  }
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '1');

@@ -13,7 +13,9 @@ readStdin((data) => {
   const stateDir = cfg.getStateDir({ isCodex, isQoder });
 
   // 用户已关闭规范时不向子代理注入
-  if ((cfg.readMode(stateDir) || 'on') === 'off') return;
+  if ((cfg.readMode(stateDir) || 'on') === 'off') {
+    return;
+  }
 
   // 子代理继承父会话的工程目录或已激活状态，避免关键词触发场景下子代理丢失规范
   const projectDir = process.env.CLAUDE_PROJECT_DIR || data.cwd || process.cwd();
@@ -21,7 +23,9 @@ readStdin((data) => {
   const sessionKey = cfg.sessionKey(rawSessionId, projectDir);
   const inJavaProject = Boolean(cfg.findJavaProject(projectDir));
   const parentActive = Boolean(rawSessionId && cfg.wasInjected(stateDir, sessionKey));
-  if (!inJavaProject && !parentActive) return;
+  if (!inJavaProject && !parentActive) {
+    return;
+  }
 
   writeHookOutput('SubagentStart', cfg.readCore());
 });

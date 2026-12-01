@@ -68,11 +68,16 @@ test('parseCommand 识别开关与别名', () => {
 test('hasJavaKeyword 准确命中 Java/后端词且不误伤无关英文词', () => {
   assert.equal(cfg.hasJavaKeyword('优化这段 Java 代码'), true);
   assert.equal(cfg.hasJavaKeyword('升级到 Java8 兼容写法'), true);
+  assert.equal(cfg.hasJavaKeyword('升级 JDK17'), true);
+  assert.equal(cfg.hasJavaKeyword('检查 Foo.java'), true);
   assert.equal(cfg.hasJavaKeyword('改一下 mapper'), true);
   assert.equal(cfg.hasJavaKeyword('排查这段 SQL 性能'), true);
   assert.equal(cfg.hasJavaKeyword('核对 VO 字段和 @author 注释'), true);
   assert.equal(cfg.hasJavaKeyword('检查 UserMapper.xml'), true);
   assert.equal(cfg.hasJavaKeyword('优化 javascript 脚本'), false);
+  assert.equal(cfg.hasJavaKeyword('JavaScript2'), false);
+  assert.equal(cfg.hasJavaKeyword('检查 foo.javascript'), false);
+  assert.equal(cfg.hasJavaKeyword('检查 jdk17config'), false);
   assert.equal(cfg.hasJavaKeyword('please avoid invoice issues'), false);
   assert.equal(cfg.hasJavaKeyword('帮我写个周报'), false);
 });
@@ -161,6 +166,7 @@ test('SessionStart 与 SubagentStart 覆盖嵌套工程及已激活会话重注�
     payload: { session_id: 'nested-1', source: 'startup' },
   });
   assert.match(startOut.hookSpecificOutput.additionalContext, /# Java 工程规范/);
+  assert.equal(cfg.readMode(stateDir1), null);
 
   const subOut1 = runHook('java-subagent.js', {
     project: workspace,
@@ -220,6 +226,16 @@ test('/java off 后不再注入，/java on 恢复', () => {
 
   const on = runPrompt({ project, stateDir, payload: { session_id: 's2', prompt: '/java on' } });
   assert.match(on.hookSpecificOutput.additionalContext, /已开启/);
+});
+
+test('开关写入失败时报告失败', () => {
+  const project = tempDir();
+  const stateDir = tempDir();
+  fs.mkdirSync(path.join(stateDir, '.java-conventions-mode'));
+  for (const command of ['/java off', '/java on']) {
+    const output = runPrompt({ project, stateDir, payload: { prompt: command } });
+    assert.match(output.hookSpecificOutput.additionalContext, /开关写入失败/);
+  }
 });
 
 test('宿主未提供 session_id 时按项目维度只注入一次完整规则', () => {

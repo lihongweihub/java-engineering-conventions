@@ -37,7 +37,9 @@ function writeOut(text) {
  */
 function writeHookOutput(event, context) {
   if (!context) {
-    if (isCursor) return;
+    if (isCursor) {
+      return;
+    }
     writeOut('{}');
     return;
   }
@@ -58,7 +60,9 @@ function writeHookOutput(event, context) {
   }
   if (isCursor) {
     const output = { additional_context: context };
-    if (event === 'UserPromptSubmit') output.continue = true;
+    if (event === 'UserPromptSubmit') {
+      output.continue = true;
+    }
     writeOut(JSON.stringify(output));
     return;
   }
@@ -84,7 +88,9 @@ function readStdin(onDone) {
   let input = '';
   let done = false;
   const finish = () => {
-    if (done) return;
+    if (done) {
+      return;
+    }
     done = true;
     let data = {};
     try {

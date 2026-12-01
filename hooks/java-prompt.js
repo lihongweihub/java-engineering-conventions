@@ -18,16 +18,17 @@ readStdin((data) => {
   const rawSessionId = data.session_id || process.env.QODER_SESSION_ID;
   const sessionId = cfg.sessionKey(rawSessionId, projectDir);
 
-  // /java off：关闭注入，后续轮次直接静默返回
-  if (command === 'off') {
-    cfg.writeMode(stateDir, 'off');
-    writeHookOutput('UserPromptSubmit', 'JAVA 工程规范已关闭，本轮起不再注入；/java on 重新开启。');
-    return;
-  }
+  if (command === 'on' || command === 'off') {
+    if (!cfg.writeMode(stateDir, command)) {
+      writeHookOutput('UserPromptSubmit', 'JAVA 工程规范开关写入失败，请检查插件状态目录是否可写。');
+      return;
+    }
 
-  // /java on：重新开启并立即注入完整规则，同时标记本会话已注入
-  if (command === 'on') {
-    cfg.writeMode(stateDir, 'on');
+    if (command === 'off') {
+      writeHookOutput('UserPromptSubmit', 'JAVA 工程规范已关闭，本轮起不再注入；/java on 重新开启。');
+      return;
+    }
+
     cfg.markInjected(stateDir, sessionId);
     writeHookOutput('UserPromptSubmit', 'JAVA 工程规范已开启。\n\n' + cfg.readCore());
     return;
@@ -46,7 +47,9 @@ readStdin((data) => {
     return;
   }
 
-  if ((cfg.readMode(stateDir) || 'on') === 'off') return;
+  if ((cfg.readMode(stateDir) || 'on') === 'off') {
+    return;
+  }
 
   const alreadyInjected = cfg.wasInjected(stateDir, sessionId);
   // 同一会话一旦激活即延续提醒，避免“确认修改”等短指令断档；无 session_id 时不跨对话延续
@@ -54,7 +57,9 @@ readStdin((data) => {
 
   // 已激活会话、目录命中 Java 工程或输入命中 Java 关键词时注入，避免无关会话被规则污染
   const relevant = continueSession || Boolean(javaProject) || cfg.hasJavaKeyword(prompt);
-  if (!relevant) return;
+  if (!relevant) {
+    return;
+  }
 
   if (!alreadyInjected) {
     cfg.markInjected(stateDir, sessionId);
