@@ -3,23 +3,27 @@
 ## 结构
 
 ```text
-.agents/plugins/marketplace.json  本地市场清单，本目录即市场根
-.codex-plugin/plugin.json         Codex 插件清单
-.qoder-plugin/plugin.json         Qoder 插件清单
-core/reminder.md                  后续每轮的简短提醒
-assets/                           插件图标（logo 512、composer 128）
-hooks/                            生命周期钩子
-skills/                           主技能 + 9 个主题技能
-tests/                            钩子与配置单测
+.agents/plugins/marketplace.json      Codex 本地市场清单，本目录即市场根
+.codex-plugin/plugin.json             Codex 插件清单
+.qoder-plugin/plugin.json             Qoder 插件清单
+.codebuddy-plugin/plugin.json         CodeBuddy / WorkBuddy 插件清单
+.codebuddy-plugin/marketplace.json    CodeBuddy / WorkBuddy 市场清单
+core/reminder.md                      后续每轮的简短提醒
+assets/                               插件图标（logo 512、composer 128）
+hooks/                                生命周期钩子
+skills/                               主技能 + 9 个主题技能 + 3 个开关技能
+tests/                                钩子与配置单测
 ```
 
 ## 注入契约
 
 - 注入内容直接读取主技能 `skills/java-engineering-conventions/SKILL.md` 正文（去 frontmatter），与 ponytail 一致，规则只有一份。
 - Codex：`SessionStart`（startup/resume/clear/compact）注入主技能规则，`UserPromptSubmit` 首次注入完整规则、之后注入 `core/reminder.md`，`SubagentStart` 注入完整规则。
+- CodeBuddy / WorkBuddy：`SessionStart` 与 `UserPromptSubmit` 同上；子代理走 `PreToolUse`（`Task|Agent|task|agent`）通过 `updatedInput` 改写子代理 `prompt` 并附带 `additionalContext`（引擎会丢弃 `SubagentStart` 返回值）。
 - Qoder：无 `SessionStart`，由 `UserPromptSubmit` 首次注入完整规则、之后注入提醒；`PreToolUse` 的 `task|Task` 注入子代理规则。
+- 宿主隔离：各钩子清单显式传入宿主标识（`codex` / `qoder` / `codebuddy`），状态、工程目录与会话 ID 严格按该宿主解析，避免跨宿主环境变量污染；WorkBuddy 优先使用引擎注入的插件数据目录。
 - 触发条件：当前目录向上最多 4 层或向下最多 2 层存在 Maven/Gradle/`src/main/java` 标记、当前会话已激活规范，或用户输入命中 Java 关键词。
-- 开关：`/java on|off|status`，兼容旧命令 `/ida50`。状态写入宿主插件数据目录。
+- 开关：提供 `java-on`、`java-off`、`java-status` 三个 `disable-model-invocation: true` 开关技能，兼容 `/java on|off|status` 与旧命令 `/ida50`。状态按宿主隔离写入各自插件数据或配置目录。
 
 ## 约束
 

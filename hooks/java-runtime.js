@@ -2,22 +2,97 @@
 
 /**
  * @file 宿主识别与钩子输出适配
- * @description 识别 Codex、Qoder、Copilot、Cursor 与原生 Claude，并按各宿主要求的 JSON 结构输出上下文。
+ * @description 优先按钩子清单显式传入的宿主标识判定运行环境，未显式传入时退回环境变量探测，
+ * 并按各宿主要求的 JSON 结构统一写出上下文。
  */
 
 const fs = require('fs');
 
-/** 是否运行在 VS Code Copilot 宿主 */
-const isCopilot = Boolean(process.env.COPILOT_PLUGIN_DATA);
+/**
+ * 从命令行参数 --host 或环境变量 JAVA_CONVENTIONS_HOST 读取显式宿主标识。
+ * @returns {string} 规范化后的宿主名，未指定时返回空串
+ */
+function readExplicitHost() {
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--host' && argv[i + 1]) {
+      return String(argv[i + 1]).trim().toLowerCase();
+    }
+    if (argv[i].startsWith('--host=')) {
+      return argv[i].slice('--host='.length).trim().toLowerCase();
+    }
+  }
+  return String(process.env.JAVA_CONVENTIONS_HOST || '').trim().toLowerCase();
+}
 
-/** 是否运行在 Codex 宿主，Codex 会注入 PLUGIN_DATA */
-const isCodex = !isCopilot && Boolean(process.env.PLUGIN_DATA);
+/**
+ * 判断当前 CodeBuddy 系列进程是否运行在 WorkBuddy 内置引擎中。
+ * @returns {boolean} 命中 WorkBuddy 特征时返回 true
+ */
+function hasWorkBuddySignal() {
+  if (
+    process.env.WORKBUDDY_PLUGIN_ROOT ||
+    process.env.WORKBUDDY_PLUGIN_DATA ||
+    process.env.WORKBUDDY_CONFIG_DIR ||
+    process.env.WORKBUDDY_PROJECT_DIR ||
+    process.env.WORKBUDDY_SESSION_ID
+  ) {
+    return true;
+  }
+  const paths = [
+    process.env.CODEBUDDY_PLUGIN_DATA,
+    process.env.CODEBUDDY_PLUGIN_ROOT,
+    process.env.CODEBUDDY_CONFIG_DIR,
+  ];
+  return paths.some((value) => /workbuddy/i.test(String(value || '')));
+}
 
-/** 是否运行在 Qoder 宿主，Qoder 会注入 QODER_SESSION_ID */
-const isQoder = !isCopilot && !isCodex && Boolean(process.env.QODER_SESSION_ID);
+/**
+ * 解析当前宿主类型：优先显式声明，避免终端继承其他宿主环境变量导致串宿主。
+ * @returns {'codex'|'qoder'|'workbuddy'|'codebuddy'|'copilot'|'cursor'|'claude'} 宿主标识
+ */
+function detectHost() {
+  const explicit = readExplicitHost();
+  if (explicit === 'codex' || explicit === 'qoder' || explicit === 'workbuddy' || explicit === 'copilot' || explicit === 'cursor' || explicit === 'claude') {
+    return explicit;
+  }
+  if (explicit === 'codebuddy') {
+    return hasWorkBuddySignal() ? 'workbuddy' : 'codebuddy';
+  }
+  if (process.env.COPILOT_PLUGIN_DATA) {
+    return 'copilot';
+  }
+  if (process.env.PLUGIN_DATA) {
+    return 'codex';
+  }
+  if (process.env.QODER_SESSION_ID) {
+    return 'qoder';
+  }
+  if (hasWorkBuddySignal()) {
+    return 'workbuddy';
+  }
+  if (
+    process.env.CODEBUDDY_PLUGIN_ROOT ||
+    process.env.CODEBUDDY_PLUGIN_DATA ||
+    process.env.CODEBUDDY_CONFIG_DIR ||
+    process.env.CODEBUDDY_PROJECT_DIR ||
+    process.env.CODEBUDDY_SESSION_ID
+  ) {
+    return 'codebuddy';
+  }
+  if (process.env.CURSOR_VERSION) {
+    return 'cursor';
+  }
+  return 'claude';
+}
 
-/** 是否运行在 Cursor 宿主 */
-const isCursor = !isCopilot && !isCodex && !isQoder && Boolean(process.env.CURSOR_VERSION);
+const host = detectHost();
+const isCopilot = host === 'copilot';
+const isCodex = host === 'codex';
+const isQoder = host === 'qoder';
+const isWorkBuddy = host === 'workbuddy';
+const isCodeBuddy = host === 'codebuddy';
+const isCursor = host === 'cursor';
 
 /**
  * 同步写出到标准输出。
@@ -31,7 +106,7 @@ function writeOut(text) {
 
 /**
  * 按宿主约定的结构输出钩子上下文。
- * @param {'SessionStart'|'UserPromptSubmit'|'SubagentStart'} event 钩子事件名
+ * @param {'SessionStart'|'UserPromptSubmit'|'SubagentStart'|'PreToolUse'} event 钩子事件名
  * @param {string} [context] 注入上下文，为空时输出空对象
  * @returns {void}
  */
@@ -43,7 +118,7 @@ function writeHookOutput(event, context) {
     writeOut('{}');
     return;
   }
-  if (isCodex || isQoder) {
+  if (isCodex || isQoder || isCodeBuddy || isWorkBuddy) {
     writeOut(
       JSON.stringify({
         hookSpecificOutput: {
@@ -66,8 +141,8 @@ function writeHookOutput(event, context) {
     writeOut(JSON.stringify(output));
     return;
   }
-  // 原生 Claude：SessionStart / UserPromptSubmit 接受裸文本，SubagentStart 需要 JSON
-  if (event === 'SubagentStart') {
+  // 原生 Claude：SessionStart / UserPromptSubmit 接受裸文本，SubagentStart / PreToolUse 需要 JSON
+  if (event === 'SubagentStart' || event === 'PreToolUse') {
     writeOut(
       JSON.stringify({
         hookSpecificOutput: { hookEventName: event, additionalContext: context },
@@ -76,6 +151,28 @@ function writeHookOutput(event, context) {
     return;
   }
   writeOut(context);
+}
+
+/**
+ * 输出 PreToolUse 结构的入参改写结果，用于 CodeBuddy / WorkBuddy 向子代理透传规范。
+ * 不返回 permissionDecision，完整保留宿主自身的审批与权限决策流程。
+ * @param {Object} options 输出参数
+ * @param {Object} options.updatedInput 改写后的工具入参
+ * @returns {void}
+ */
+function writePreToolUseOutput({ updatedInput } = {}) {
+  if (!updatedInput) {
+    writeOut('{}');
+    return;
+  }
+  writeOut(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        updatedInput,
+      },
+    }),
+  );
 }
 
 /**
@@ -114,9 +211,14 @@ function readStdin(onDone) {
 }
 
 module.exports = {
+  host,
+  isCodeBuddy,
   isCodex,
+  isCopilot,
   isCursor,
   isQoder,
+  isWorkBuddy,
   readStdin,
   writeHookOutput,
+  writePreToolUseOutput,
 };

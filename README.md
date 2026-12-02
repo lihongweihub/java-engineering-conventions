@@ -1,6 +1,6 @@
 # Java 工程规范插件
 
-面向 Codex 与 Qoder 的 Java/Spring Boot 工程规范插件：会话开始时静默注入执行流程与强制规则，并按任务方向提供 9 个主题技能。
+面向 Codex、Qoder、CodeBuddy 与 WorkBuddy 的 Java/Spring Boot 工程规范插件：会话开始时静默注入执行流程与强制规则，并按任务方向提供 9 个主题技能。
 
 ## 特性
 
@@ -13,14 +13,16 @@
 ## 目录结构
 
 ```text
-.agents/plugins/marketplace.json  本地市场清单，本目录即市场根
-.codex-plugin/plugin.json         Codex 插件清单
-.qoder-plugin/plugin.json         Qoder 插件清单
-core/reminder.md                  后续每轮的简短提醒
-assets/                           插件图标（logo 512、composer 128）
-hooks/                            生命周期钩子
-skills/                           主技能 + 9 个主题技能
-tests/                            钩子与配置单测
+.agents/plugins/marketplace.json      Codex 本地市场清单，本目录即市场根
+.codex-plugin/plugin.json             Codex 插件清单
+.qoder-plugin/plugin.json             Qoder 插件清单
+.codebuddy-plugin/plugin.json         CodeBuddy / WorkBuddy 插件清单
+.codebuddy-plugin/marketplace.json    CodeBuddy / WorkBuddy 市场清单
+core/reminder.md                      后续每轮的简短提醒
+assets/                               插件图标（logo 512、composer 128）
+hooks/                                生命周期钩子
+skills/                               主技能 + 9 个主题技能 + 3 个开关技能
+tests/                                钩子与配置单测
 ```
 
 ## 技能清单
@@ -63,7 +65,30 @@ codex plugin add java-engineering-conventions@java-engineering-conventions
 
 将本目录作为本地插件源，加载 `.qoder-plugin/plugin.json` 插件清单。
 
+### CodeBuddy CLI
+
+通过插件市场添加并安装（加载 `.codebuddy-plugin/marketplace.json` 与 `.codebuddy-plugin/plugin.json`）：
+
+```text
+/plugin marketplace add lihongweihub/java-engineering-conventions
+/plugin install java-engineering-conventions@java-engineering-conventions
+```
+
+本地调试可直接指定本目录加载：
+
+```powershell
+codebuddy --plugin-dir .
+```
+
+### WorkBuddy 桌面端
+
+在 WorkBuddy 桌面端左侧栏或设置中打开 **插件市场 / 专家·技能·连接器**，添加自定义市场仓库 `lihongweihub/java-engineering-conventions` 并安装 `java-engineering-conventions`。
+
+> Windows 环境下 CodeBuddy / WorkBuddy 钩子依赖 Git Bash 与 Node.js。
+
 ## 开关
+
+通用命令（经 `UserPromptSubmit` 钩子拦截，已通过单测验证）：
 
 ```text
 /java on       开启
@@ -71,7 +96,9 @@ codex plugin add java-engineering-conventions@java-engineering-conventions
 /java status   查看开关与工程识别结果
 ```
 
-兼容旧命令 `/ida50`。
+兼容旧命令 `/ida50`，以及仓库内置的 3 个开关技能 `java-on`、`java-off`、`java-status`（已声明 `disable-model-invocation: true`）。钩子同时兼容 `$java-*`、`/java-*`、带本插件命名空间前缀、指向本插件 `SKILL.md` 的链接以及 `selected_skills` 载荷。
+
+> 实机验收建议在目标客户端按顺序验证：**安装 → 点选关闭 → 查状态 → 普通 Java 提示保持静默 → 重新开启 → 子代理收到规则且原本需要审批的调用仍正常弹出审批**；其中 Qoder 钩子是否透传 `selected_skills` 需以实机载荷为准。
 
 ## 开发与测试
 

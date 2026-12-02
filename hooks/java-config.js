@@ -121,20 +121,98 @@ function getQoderDir() {
 }
 
 /**
- * 解析插件状态目录：Codex 用 PLUGIN_DATA，Qoder 用配置目录，其余宿主用 Claude 配置目录。
+ * 解析 CodeBuddy 配置目录。
+ * @returns {string} 配置目录绝对路径
+ */
+function getCodeBuddyDir() {
+  return process.env.CODEBUDDY_CONFIG_DIR || path.join(os.homedir(), '.codebuddy');
+}
+
+/**
+ * 解析 WorkBuddy 配置目录。
+ * @returns {string} 配置目录绝对路径
+ */
+function getWorkBuddyDir() {
+  return process.env.WORKBUDDY_CONFIG_DIR || path.join(os.homedir(), '.workbuddy');
+}
+
+/**
+ * 解析插件状态目录：按宿主严格隔离，避免继承其他宿主环境变量导致状态串写。
+ * WorkBuddy 内置引擎可能提供 CODEBUDDY_PLUGIN_DATA，优先使用引擎插件数据目录。
  * @param {Object} [host] 宿主标识
  * @param {boolean} [host.isCodex] 是否为 Codex
  * @param {boolean} [host.isQoder] 是否为 Qoder
+ * @param {boolean} [host.isCodeBuddy] 是否为 CodeBuddy
+ * @param {boolean} [host.isWorkBuddy] 是否为 WorkBuddy
  * @returns {string} 状态目录绝对路径
  */
-function getStateDir({ isCodex, isQoder } = {}) {
-  if (isCodex && process.env.PLUGIN_DATA) {
-    return process.env.PLUGIN_DATA;
+function getStateDir({ isCodex, isQoder, isCodeBuddy, isWorkBuddy } = {}) {
+  if (isCodex) {
+    return process.env.PLUGIN_DATA || getClaudeDir();
   }
   if (isQoder) {
     return getQoderDir();
   }
+  if (isWorkBuddy) {
+    return process.env.WORKBUDDY_PLUGIN_DATA || process.env.CODEBUDDY_PLUGIN_DATA || getWorkBuddyDir();
+  }
+  if (isCodeBuddy) {
+    return process.env.CODEBUDDY_PLUGIN_DATA || getCodeBuddyDir();
+  }
   return getClaudeDir();
+}
+
+/**
+ * 按当前宿主隔离解析项目目录，避免跨宿主环境变量污染工程识别。
+ * @param {Object} [data] 钩子 stdin 载荷
+ * @param {Object} [host] 宿主标识
+ * @param {boolean} [host.isCodex] 是否为 Codex
+ * @param {boolean} [host.isQoder] 是否为 Qoder
+ * @param {boolean} [host.isCodeBuddy] 是否为 CodeBuddy
+ * @param {boolean} [host.isWorkBuddy] 是否为 WorkBuddy
+ * @returns {string} 项目目录路径
+ */
+function resolveProjectDir(data, { isCodex, isQoder, isCodeBuddy, isWorkBuddy } = {}) {
+  const cwd = (data && data.cwd) || process.cwd();
+  if (isCodex || isQoder) {
+    return cwd;
+  }
+  if (isWorkBuddy) {
+    return process.env.WORKBUDDY_PROJECT_DIR || process.env.CODEBUDDY_PROJECT_DIR || cwd;
+  }
+  if (isCodeBuddy) {
+    return process.env.CODEBUDDY_PROJECT_DIR || cwd;
+  }
+  return process.env.CLAUDE_PROJECT_DIR || cwd;
+}
+
+/**
+ * 按当前宿主隔离解析原始会话标识。
+ * @param {Object} [data] 钩子 stdin 载荷
+ * @param {Object} [host] 宿主标识
+ * @param {boolean} [host.isCodex] 是否为 Codex
+ * @param {boolean} [host.isQoder] 是否为 Qoder
+ * @param {boolean} [host.isCodeBuddy] 是否为 CodeBuddy
+ * @param {boolean} [host.isWorkBuddy] 是否为 WorkBuddy
+ * @returns {string} 会话标识，无则返回空串
+ */
+function resolveSessionId(data, { isCodex, isQoder, isCodeBuddy, isWorkBuddy } = {}) {
+  if (data && data.session_id) {
+    return String(data.session_id);
+  }
+  if (isCodex) {
+    return '';
+  }
+  if (isQoder) {
+    return process.env.QODER_SESSION_ID || '';
+  }
+  if (isWorkBuddy) {
+    return process.env.WORKBUDDY_SESSION_ID || process.env.CODEBUDDY_SESSION_ID || '';
+  }
+  if (isCodeBuddy) {
+    return process.env.CODEBUDDY_SESSION_ID || '';
+  }
+  return '';
 }
 
 /**
@@ -279,13 +357,40 @@ function hasJavaKeyword(prompt) {
 }
 
 /**
- * 解析开关命令，支持 /java on|off|status 与旧命令 /ida50。
+ * 解析开关命令，支持：
+ * 1. 补全选中的扁平技能命令：$java-on / /java-off / /java-engineering-conventions:java-status（含 Markdown 链接包装）
+ * 2. 传统空格参数命令：/java on|off|status 与旧命令 /ida50
  * 裸命令与无法识别的参数一律按 status 处理。
  * @param {string} prompt 用户输入
  * @returns {'on'|'off'|'status'|null} 命令动作，非命令返回 null
  */
+/**
+ * 校验 Markdown 技能链接目标是否指向本插件对应的开关技能文件，拒绝外链与无关路径。
+ * @param {string} target 链接目标路径
+ * @param {'on'|'off'|'status'} action 显示名对应的开关动作
+ * @returns {boolean} 合法返回 true
+ */
+function isPluginSkillLinkTarget(target, action) {
+  const raw = String(target || '').trim();
+  if (!raw || /^(?:https?|mailto|javascript):/i.test(raw)) {
+    return false;
+  }
+  const normalized = raw.replace(/^file:\/\//i, '').replace(/\\/g, '/').toLowerCase();
+  return normalized === `skills/java-${action}/skill.md` || normalized.endsWith(`/skills/java-${action}/skill.md`);
+}
+
 function parseCommand(prompt) {
   const text = String(prompt || '').trim().toLowerCase();
+  const plainMatch = text.match(/^[/@$](?:java-engineering-conventions:)?(?:java|ida50)-(on|off|status)$/);
+  if (plainMatch) {
+    return plainMatch[1];
+  }
+  const linkMatch = text.match(
+    /^\[[/@$](?:java-engineering-conventions:)?(?:java|ida50)-(on|off|status)\]\(([^)\s]+)\)$/,
+  );
+  if (linkMatch) {
+    return isPluginSkillLinkTarget(linkMatch[2], linkMatch[1]) ? linkMatch[1] : null;
+  }
   const match = text.match(/^[/@$](java|ida50)(?:\s+(\S+))?\s*$/);
   if (!match) {
     return null;
@@ -295,6 +400,66 @@ function parseCommand(prompt) {
     return arg;
   }
   return 'status';
+}
+
+/**
+ * 从结构化技能选择项中提取本插件专属开关动作，要求携带本插件命名空间，避免同名本地技能误触。
+ * @param {string|Object} item selected_skills 中的单项
+ * @returns {'on'|'off'|'status'|null} 动作名或 null
+ */
+function parseQualifiedSelectedSkill(item) {
+  let raw = '';
+  let namespace = '';
+  if (typeof item === 'string') {
+    raw = item;
+  } else if (item && typeof item === 'object') {
+    raw = item.name || item.id || item.skill || '';
+    namespace = item.plugin || item.namespace || '';
+  }
+  const text = String(raw).trim().toLowerCase();
+  if (!text) {
+    return null;
+  }
+  const qualified = text.match(/^java-engineering-conventions:(?:java|ida50)-(on|off|status)$/);
+  if (qualified) {
+    return qualified[1];
+  }
+  if (String(namespace).trim().toLowerCase() === 'java-engineering-conventions') {
+    const bare = text.match(/^(?:java|ida50)-(on|off|status)$/);
+    return bare ? bare[1] : null;
+  }
+  return null;
+}
+
+/**
+ * 从钩子完整载荷中解析开关命令：合并 prompt 与 selected_skills 两种输入来源并去重，
+ * 同时命中多个不同开关动作时返回 conflict，由调用方提示且不修改状态。
+ * @param {Object} [data] 钩子 stdin 载荷
+ * @returns {'on'|'off'|'status'|'conflict'|null} 命令动作，非命令返回 null
+ */
+function parseCommandFromPayload(data) {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  const actions = new Set();
+  const fromPrompt = parseCommand(data.prompt);
+  if (fromPrompt) {
+    actions.add(fromPrompt);
+  }
+  const selected = Array.isArray(data.selected_skills) ? data.selected_skills : [];
+  for (const item of selected) {
+    const action = parseQualifiedSelectedSkill(item);
+    if (action) {
+      actions.add(action);
+    }
+  }
+  if (actions.size === 0) {
+    return null;
+  }
+  if (actions.size > 1) {
+    return 'conflict';
+  }
+  return actions.values().next().value;
 }
 
 /**
@@ -387,9 +552,12 @@ module.exports = {
   hasJavaKeyword,
   markInjected,
   parseCommand,
+  parseCommandFromPayload,
   readCore,
   readMode,
   readReminder,
+  resolveProjectDir,
+  resolveSessionId,
   sessionKey,
   wasInjected,
   writeMode,

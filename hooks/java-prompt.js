@@ -7,16 +7,32 @@
  */
 
 const cfg = require('./java-config');
-const { isCodex, isQoder, readStdin, writeHookOutput } = require('./java-runtime');
+const {
+  isCodeBuddy,
+  isCodex,
+  isQoder,
+  isWorkBuddy,
+  readStdin,
+  writeHookOutput,
+} = require('./java-runtime');
 
 readStdin((data) => {
-  const stateDir = cfg.getStateDir({ isCodex, isQoder });
+  const hostFlags = { isCodex, isQoder, isCodeBuddy, isWorkBuddy };
+  const stateDir = cfg.getStateDir(hostFlags);
   const prompt = data.prompt || '';
-  const command = cfg.parseCommand(prompt);
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || data.cwd || process.cwd();
+  const command = cfg.parseCommandFromPayload(data);
+  const projectDir = cfg.resolveProjectDir(data, hostFlags);
   const javaProject = cfg.findJavaProject(projectDir);
-  const rawSessionId = data.session_id || process.env.QODER_SESSION_ID;
+  const rawSessionId = cfg.resolveSessionId(data, hostFlags);
   const sessionId = cfg.sessionKey(rawSessionId, projectDir);
+
+  if (command === 'conflict') {
+    writeHookOutput(
+      'UserPromptSubmit',
+      '同时选中了多个 Java 工程规范开关技能，未执行状态变更；请每次只选择一个开关技能（java-on、java-off 或 java-status）。',
+    );
+    return;
+  }
 
   if (command === 'on' || command === 'off') {
     if (!cfg.writeMode(stateDir, command)) {
@@ -37,12 +53,13 @@ readStdin((data) => {
   // /java status：报告开关状态与当前目录的工程识别结果
   if (command === 'status') {
     const mode = cfg.readMode(stateDir) || 'on';
+    const isOff = mode === 'off';
     const scope = javaProject
-      ? `当前目录属于 Java 工程（${javaProject}），每轮自动注入`
-      : '当前目录不是 Java 工程，按关键词触发';
+      ? `当前目录属于 Java 工程（${javaProject}），${isOff ? '已暂停自动注入' : '每轮自动注入'}`
+      : `当前目录不是 Java 工程，${isOff ? '已暂停关键词触发' : '按关键词触发'}`;
     writeHookOutput(
       'UserPromptSubmit',
-      `JAVA 工程规范：${mode === 'off' ? '已关闭' : '已启用'}；${scope}。`,
+      `JAVA 工程规范：${isOff ? '已关闭' : '已启用'}；${scope}。`,
     );
     return;
   }

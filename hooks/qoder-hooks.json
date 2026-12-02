@@ -5,18 +5,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${QODER_PLUGIN_ROOT}/hooks/java-prompt.js\""
+            "command": "node \"${QODER_PLUGIN_ROOT}/hooks/java-prompt.js\" --host qoder"
           }
         ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "task|Task",
+        "matcher": "^(task|Task)$",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${QODER_PLUGIN_ROOT}/hooks/java-subagent.js\""
+            "command": "node \"${QODER_PLUGIN_ROOT}/hooks/java-subagent.js\" --host qoder"
           }
         ]
       }

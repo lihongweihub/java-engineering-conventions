@@ -7,18 +7,26 @@
  */
 
 const cfg = require('./java-config');
-const { isCodex, isQoder, readStdin, writeHookOutput } = require('./java-runtime');
+const {
+  isCodeBuddy,
+  isCodex,
+  isQoder,
+  isWorkBuddy,
+  readStdin,
+  writeHookOutput,
+} = require('./java-runtime');
 
 readStdin((data) => {
-  const stateDir = cfg.getStateDir({ isCodex, isQoder });
+  const hostFlags = { isCodex, isQoder, isCodeBuddy, isWorkBuddy };
+  const stateDir = cfg.getStateDir(hostFlags);
 
   if ((cfg.readMode(stateDir) || 'on') === 'off') {
     return;
   }
 
   // 工程命中或已激活会话在 compact/clear/resume 重建上下文时重新注入完整规则
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || data.cwd || process.cwd();
-  const rawSessionId = data.session_id || process.env.QODER_SESSION_ID;
+  const projectDir = cfg.resolveProjectDir(data, hostFlags);
+  const rawSessionId = cfg.resolveSessionId(data, hostFlags);
   const sessionKey = cfg.sessionKey(rawSessionId, projectDir);
   const inJavaProject = Boolean(cfg.findJavaProject(projectDir));
   const wasActive = Boolean(rawSessionId && cfg.wasInjected(stateDir, sessionKey));
