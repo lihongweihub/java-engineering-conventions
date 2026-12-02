@@ -648,3 +648,55 @@ test('CodeBuddy 与 WorkBuddy 插件清单、市场清单和钩子映射合法�
   assert.equal(preToolMatcher.test('TaskCreate'), false);
   assert.equal(preToolMatcher.test('mcp__demo__agent_run'), false);
 });
+
+test('Qoder 插件清单、市场清单和钩子映射合法且路径存在', () => {
+  const root = path.join(__dirname, '..');
+  const pluginManifest = JSON.parse(
+    fs.readFileSync(path.join(root, '.qoder-plugin', 'plugin.json'), 'utf8'),
+  );
+  const marketplace = JSON.parse(
+    fs.readFileSync(path.join(root, '.qoder-plugin', 'marketplace.json'), 'utf8'),
+  );
+  const hooksConfig = JSON.parse(
+    fs.readFileSync(path.join(root, pluginManifest.hooks), 'utf8'),
+  );
+
+  assert.equal(pluginManifest.name, 'java-engineering-conventions');
+  assert.ok(fs.existsSync(path.join(root, pluginManifest.skills)));
+  assert.ok(fs.existsSync(path.join(root, pluginManifest.hooks)));
+  assert.equal(marketplace.plugins[0].name, pluginManifest.name);
+
+  for (const eventName of ['UserPromptSubmit', 'PreToolUse']) {
+    const groups = hooksConfig.hooks[eventName];
+    assert.ok(Array.isArray(groups) && groups.length > 0, `缺少事件 ${eventName}`);
+    const command = groups[0].hooks[0].command;
+    const match = command.match(/\$\{QODER_PLUGIN_ROOT\}\/([^"\s]+)/);
+    assert.ok(match, `命令缺少 QODER_PLUGIN_ROOT 路径：${command}`);
+    assert.ok(command.includes('--host qoder'), `命令缺少显式宿主参数：${command}`);
+    assert.ok(fs.existsSync(path.join(root, match[1])), `钩子脚本不存在：${match[1]}`);
+  }
+
+  const preToolMatcher = new RegExp(hooksConfig.hooks.PreToolUse[0].matcher);
+  assert.equal(preToolMatcher.test('Task'), true);
+  assert.equal(preToolMatcher.test('task'), true);
+  assert.equal(preToolMatcher.test('TaskCreate'), false);
+});
+
+test('所有插件与市场清单版本号保持一致', () => {
+  const root = path.join(__dirname, '..');
+  const codexPlugin = JSON.parse(fs.readFileSync(path.join(root, '.codex-plugin', 'plugin.json'), 'utf8'));
+  const qoderPlugin = JSON.parse(fs.readFileSync(path.join(root, '.qoder-plugin', 'plugin.json'), 'utf8'));
+  const qoderMarket = JSON.parse(fs.readFileSync(path.join(root, '.qoder-plugin', 'marketplace.json'), 'utf8'));
+  const cbPlugin = JSON.parse(fs.readFileSync(path.join(root, '.codebuddy-plugin', 'plugin.json'), 'utf8'));
+  const cbMarket = JSON.parse(fs.readFileSync(path.join(root, '.codebuddy-plugin', 'marketplace.json'), 'utf8'));
+
+  const versions = [
+    codexPlugin.version,
+    qoderPlugin.version,
+    qoderMarket.plugins[0].version,
+    cbPlugin.version,
+    cbMarket.plugins[0].version,
+  ];
+  assert.match(codexPlugin.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(versions.every((v) => v === codexPlugin.version), `版本号不一致：${versions.join(', ')}`);
+});

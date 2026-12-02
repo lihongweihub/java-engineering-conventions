@@ -16,6 +16,7 @@
 .agents/plugins/marketplace.json      Codex 本地市场清单，本目录即市场根
 .codex-plugin/plugin.json             Codex 插件清单
 .qoder-plugin/plugin.json             Qoder 插件清单
+.qoder-plugin/marketplace.json        Qoder 市场清单
 .codebuddy-plugin/plugin.json         CodeBuddy / WorkBuddy 插件清单
 .codebuddy-plugin/marketplace.json    CodeBuddy / WorkBuddy 市场清单
 core/reminder.md                      后续每轮的简短提醒
@@ -42,32 +43,63 @@ tests/                                钩子与配置单测
 
 ## 安装
 
-### Codex
+### 给 AI 一句话安装（推荐）
 
-通过 GitHub 仓库安装，Codex 会克隆市场快照与插件副本，不依赖本地源码目录。
+直接把下面这段话发给你的 Codex / Qoder / CodeBuddy / WorkBuddy，让 AI 识别当前宿主并执行对应安装：
 
-```powershell
-codex plugin marketplace add lihongweihub/java-engineering-conventions --ref main
-codex plugin add java-engineering-conventions@java-engineering-conventions
+```text
+请帮我安装 Java 工程规范插件（仓库：https://github.com/lihongweihub/java-engineering-conventions）。先判断你当前所在的 Agent 环境（Codex / Qoder / CodeBuddy / WorkBuddy），按仓库 README.md 中对应宿主的一键安装方式执行安装；如果当前环境无法直接调用宿主插件 CLI，请直接告诉我针对当前客户端的最简安装步骤，安装完成后提醒我运行 /java status 验证。
 ```
 
-仓库推送新版本后刷新快照与插件缓存：
+### 各 Agent 一键命令速查
+
+> 下列单行命令适用于 PowerShell 7 与 Bash；若使用 Windows PowerShell 5.1，请将 `&&` 拆分为逐行执行。
+
+#### Codex
+
+一键安装（从 GitHub 克隆市场快照与插件副本，不依赖本地源码目录）：
 
 ```powershell
-codex plugin marketplace upgrade java-engineering-conventions
-codex plugin remove java-engineering-conventions@java-engineering-conventions
-codex plugin add java-engineering-conventions@java-engineering-conventions
+codex plugin marketplace add lihongweihub/java-engineering-conventions --ref main && codex plugin add java-engineering-conventions@java-engineering-conventions
+```
+
+一键更新（刷新快照与插件缓存）：
+
+```powershell
+codex plugin marketplace upgrade java-engineering-conventions && codex plugin remove java-engineering-conventions@java-engineering-conventions && codex plugin add java-engineering-conventions@java-engineering-conventions
 ```
 
 首次加载时 Codex 会要求信任插件钩子，信任后才执行注入。
 
-### Qoder
+#### Qoder
 
-将本目录作为本地插件源，加载 `.qoder-plugin/plugin.json` 插件清单。
+远程一键安装（加载 `.qoder-plugin/marketplace.json` 与 `.qoder-plugin/plugin.json`）：
 
-### CodeBuddy CLI
+```powershell
+qoder plugins marketplace add lihongweihub/java-engineering-conventions && qoder plugins install java-engineering-conventions
+```
 
-通过插件市场添加并安装（加载 `.codebuddy-plugin/marketplace.json` 与 `.codebuddy-plugin/plugin.json`）：
+更新市场目录：
+
+```powershell
+qoder plugins marketplace update java-engineering-conventions
+```
+
+本地目录安装（离线或开发调试）：
+
+```powershell
+qoder plugins install "<本仓库绝对路径>"
+```
+
+#### CodeBuddy CLI
+
+终端一键安装（加载 `.codebuddy-plugin/marketplace.json` 与 `.codebuddy-plugin/plugin.json`）：
+
+```powershell
+codebuddy plugin marketplace add lihongweihub/java-engineering-conventions && codebuddy plugin install java-engineering-conventions@java-engineering-conventions
+```
+
+会话内斜杠命令安装：
 
 ```text
 /plugin marketplace add lihongweihub/java-engineering-conventions
@@ -80,11 +112,21 @@ codex plugin add java-engineering-conventions@java-engineering-conventions
 codebuddy --plugin-dir .
 ```
 
-### WorkBuddy 桌面端
+#### WorkBuddy 桌面端
 
-在 WorkBuddy 桌面端左侧栏或设置中打开 **插件市场 / 专家·技能·连接器**，添加自定义市场仓库 `lihongweihub/java-engineering-conventions` 并安装 `java-engineering-conventions`。
+- **方式一（推荐）**：直接发送上方“给 AI 一句话安装”指令，或在会话内依次执行：
+  ```text
+  /plugin marketplace add lihongweihub/java-engineering-conventions
+  /plugin install java-engineering-conventions@java-engineering-conventions
+  ```
+- **方式二（界面操作）**：在左侧栏或设置中打开 **插件市场 / 专家·技能·连接器**，添加自定义市场仓库 `lihongweihub/java-engineering-conventions` 并安装 `java-engineering-conventions`。
+- 请勿手动修改底层插件 JSON 配置；若安装后未立即生效，完全退出并重启客户端即可。
 
 > Windows 环境下 CodeBuddy / WorkBuddy 钩子依赖 Git Bash 与 Node.js。
+
+### 安装后验收
+
+进入任意 Java 工程，发送 `/java status` 确认状态为 **已启用** 且识别到工程即完成安装。
 
 ## 开关
 

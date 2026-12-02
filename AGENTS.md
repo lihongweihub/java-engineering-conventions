@@ -6,6 +6,7 @@
 .agents/plugins/marketplace.json      Codex 本地市场清单，本目录即市场根
 .codex-plugin/plugin.json             Codex 插件清单
 .qoder-plugin/plugin.json             Qoder 插件清单
+.qoder-plugin/marketplace.json        Qoder 市场清单
 .codebuddy-plugin/plugin.json         CodeBuddy / WorkBuddy 插件清单
 .codebuddy-plugin/marketplace.json    CodeBuddy / WorkBuddy 市场清单
 core/reminder.md                      后续每轮的简短提醒
@@ -17,7 +18,7 @@ tests/                                钩子与配置单测
 
 ## 注入契约
 
-- 注入内容直接读取主技能 `skills/java-engineering-conventions/SKILL.md` 正文（去 frontmatter），与 ponytail 一致，规则只有一份。
+- 注入内容直接读取主技能 `skills/java-engineering-conventions/SKILL.md` 正文（去 frontmatter），规则只有一份。
 - Codex：`SessionStart`（startup/resume/clear/compact）注入主技能规则，`UserPromptSubmit` 首次注入完整规则、之后注入 `core/reminder.md`，`SubagentStart` 注入完整规则。
 - CodeBuddy / WorkBuddy：`SessionStart` 与 `UserPromptSubmit` 同上；子代理走 `PreToolUse`（`Task|Agent|task|agent`）通过 `updatedInput` 改写子代理 `prompt` 并附带 `additionalContext`（引擎会丢弃 `SubagentStart` 返回值）。
 - Qoder：无 `SessionStart`，由 `UserPromptSubmit` 首次注入完整规则、之后注入提醒；`PreToolUse` 的 `task|Task` 注入子代理规则。

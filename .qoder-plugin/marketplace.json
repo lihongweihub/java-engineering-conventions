@@ -1,0 +1,18 @@
+{
+  "name": "java-engineering-conventions",
+  "description": "Java/Spring Boot 工程规范插件市场",
+  "owner": {
+    "name": "lihongwei"
+  },
+  "plugins": [
+    {
+      "name": "java-engineering-conventions",
+      "description": "Java/Spring Boot 工程规范：会话开始时静默注入规则，覆盖编码、命名、分层、DTO 校验、MyBatis SQL、Javadoc、数据库设计与性能。",
+      "version": "0.2.0",
+      "author": {
+        "name": "lihongwei"
+      },
+      "source": "./"
+    }
+  ]
+}
